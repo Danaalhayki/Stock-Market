@@ -57,6 +57,15 @@ class _SignUpScreenState extends State<SignUpScreen> {
                   content: Text(state.message),
                   backgroundColor: AppTheme.negative),
             );
+          } else if (state is AuthAuthenticated) {
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                const SnackBar(
+                  content: Text('Account created successfully!'),
+                  backgroundColor: AppTheme.primary,
+                ),
+              );
           }
         },
         child: SafeArea(

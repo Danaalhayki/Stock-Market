@@ -1,3 +1,4 @@
+import 'dart:developer' as developer;
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
 import '../models/user_model.dart';
@@ -65,14 +66,30 @@ class DatabaseService {
   // ── Users ──────────────────────────────────────────────
   Future<int> insertUser(UserModel user) async {
     final db = await database;
-    return db.insert('users', user.toMap(),
-        conflictAlgorithm: ConflictAlgorithm.abort);
+    try {
+      return await db.insert('users', user.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.abort);
+    } on DatabaseException catch (e) {
+      final msg = e.toString();
+      if (msg.contains('UNIQUE constraint failed: users.email')) {
+        throw Exception('Email already registered');
+      }
+      if (msg.contains('UNIQUE constraint failed: users.username')) {
+        throw Exception('Username already taken');
+      }
+      rethrow;
+    }
   }
 
   Future<UserModel?> getUserByEmail(String email) async {
     final db = await database;
-    final rows =
-        await db.query('users', where: 'email = ?', whereArgs: [email]);
+    final normalized = email.trim().toLowerCase();
+    developer.log('getUserByEmail lookup for "$normalized"',
+        name: 'DatabaseService');
+    final rows = await db.query('users',
+        where: 'email = ?', whereArgs: [normalized]);
+    developer.log('getUserByEmail -> ${rows.length} row(s) found',
+        name: 'DatabaseService');
     if (rows.isEmpty) return null;
     return UserModel.fromMap(rows.first);
   }
@@ -82,6 +99,19 @@ class DatabaseService {
     final rows = await db.query('users', where: 'id = ?', whereArgs: [id]);
     if (rows.isEmpty) return null;
     return UserModel.fromMap(rows.first);
+  }
+
+  /// Debug helper: closes the open connection and deletes the database file
+  /// so the next call to [database] recreates a fresh schema and empty tables.
+  Future<void> resetDatabase() async {
+    final dbPath = await getDatabasesPath();
+    final path = join(dbPath, 'stock_market.db');
+    if (_database != null) {
+      await _database!.close();
+      _database = null;
+    }
+    await deleteDatabase(path);
+    developer.log('Database file deleted at $path', name: 'DatabaseService');
   }
 
   Future<void> updateBalance(int userId, double newBalance) async {

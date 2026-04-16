@@ -22,14 +22,17 @@ class AuthService {
     required String email,
     required String password,
   }) async {
-    final existingUser = await _db.getUserByEmail(email);
+    final normalizedEmail = email.trim().toLowerCase();
+    final normalizedUsername = username.trim();
+
+    final existingUser = await _db.getUserByEmail(normalizedEmail);
     if (existingUser != null) {
       throw Exception('Email already registered');
     }
 
     final user = UserModel(
-      username: username,
-      email: email,
+      username: normalizedUsername,
+      email: normalizedEmail,
       passwordHash: _hashPassword(password),
       balance: 1000000.0,
     );
@@ -44,7 +47,8 @@ class AuthService {
     required String email,
     required String password,
   }) async {
-    final user = await _db.getUserByEmail(email);
+    final normalizedEmail = email.trim().toLowerCase();
+    final user = await _db.getUserByEmail(normalizedEmail);
     if (user == null) {
       throw Exception('User not found');
     }

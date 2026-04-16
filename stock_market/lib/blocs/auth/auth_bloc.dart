@@ -1,4 +1,5 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:sqflite/sqflite.dart';
 import '../../services/auth_service.dart';
 import '../../services/database_service.dart';
 import 'auth_event.dart';
@@ -41,7 +42,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       );
       emit(AuthAuthenticated(user));
     } catch (e) {
-      emit(AuthError(e.toString().replaceAll('Exception: ', '')));
+      emit(AuthError(_formatError(e)));
     }
   }
 
@@ -56,8 +57,22 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       );
       emit(AuthAuthenticated(user));
     } catch (e) {
-      emit(AuthError(e.toString().replaceAll('Exception: ', '')));
+      emit(AuthError(_formatError(e)));
     }
+  }
+
+  String _formatError(Object e) {
+    if (e is DatabaseException) {
+      final msg = e.toString();
+      if (msg.contains('UNIQUE constraint failed: users.email')) {
+        return 'Email already registered';
+      }
+      if (msg.contains('UNIQUE constraint failed: users.username')) {
+        return 'Username already taken';
+      }
+      return 'Database error, please try again';
+    }
+    return e.toString().replaceAll('Exception: ', '');
   }
 
   Future<void> _onLogoutRequested(
