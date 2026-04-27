@@ -6,8 +6,12 @@ import 'blocs/auth/auth_event.dart';
 import 'blocs/auth/auth_state.dart';
 import 'blocs/stock/stock_bloc.dart';
 import 'blocs/portfolio/portfolio_bloc.dart';
+import 'routes.dart';
 import 'screens/auth/login_screen.dart';
+import 'screens/auth/signup_screen.dart';
 import 'screens/main_shell.dart';
+import 'screens/stock_detail/stock_detail_screen.dart';
+import 'screens/wallet/wallet_screen.dart';
 import 'theme/app_theme.dart';
 
 void main() async {
@@ -37,6 +41,24 @@ class StockMarketApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         theme: AppTheme.darkTheme,
         home: const _AuthGate(),
+        routes: {
+          AppRoutes.login: (_) => const LoginScreen(),
+          AppRoutes.signup: (_) => const SignUpScreen(),
+          AppRoutes.home: (_) => const MainShell(),
+          AppRoutes.wallet: (_) => const WalletScreen(),
+        },
+        onGenerateRoute: (settings) {
+          if (settings.name == AppRoutes.stockDetail) {
+            final symbol = settings.arguments as String?;
+            if (symbol != null) {
+              return MaterialPageRoute(
+                settings: settings,
+                builder: (_) => StockDetailScreen(symbol: symbol),
+              );
+            }
+          }
+          return null;
+        },
       ),
     );
   }

@@ -19,7 +19,7 @@ class StockBloc extends Bloc<StockEvent, StockState> {
       StockLoadRequested event, Emitter<StockState> emit) async {
     emit(StockLoading());
     try {
-      _stockService.initialize();
+      await _stockService.initialize();
       _stockService.startRealTimeUpdates();
 
       await _subscription?.cancel();

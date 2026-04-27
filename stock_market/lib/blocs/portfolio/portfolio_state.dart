@@ -33,10 +33,12 @@ class PortfolioTransactionSuccess extends PortfolioState {
   final String message;
   final List<PortfolioItemModel> items;
   final List<TransactionModel> transactions;
+  final double newBalance;
 
   PortfolioTransactionSuccess({
     required this.message,
     required this.items,
     required this.transactions,
+    required this.newBalance,
   });
 }

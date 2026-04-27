@@ -1,5 +1,8 @@
 import 'dart:async';
-import 'dart:math';
+import 'dart:convert';
+import 'dart:io' show HttpDate, Platform;
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:http/http.dart' as http;
 import '../models/stock_model.dart';
 
 class StockService {
@@ -7,124 +10,164 @@ class StockService {
   factory StockService() => _instance;
   StockService._internal();
 
-  final _random = Random();
+  static const int _trackedSymbolsCount = 20;
+  static const Duration _pollInterval = Duration(milliseconds: 200);
+  static const int _serverPort = 5001;
+  static const int _historyLimit = 100;
+
+  final http.Client _httpClient = http.Client();
   final _controller = StreamController<List<StockModel>>.broadcast();
   Timer? _timer;
+  bool _isPolling = false;
   List<StockModel> _stocks = [];
 
   Stream<List<StockModel>> get stockStream => _controller.stream;
   List<StockModel> get currentStocks => List.unmodifiable(_stocks);
 
-  static const _stocksData = [
-    {'symbol': 'AAPL',  'name': 'Apple Inc.',          'sector': 'Technology',    'price': 178.50},
-    {'symbol': 'GOOGL', 'name': 'Alphabet Inc.',        'sector': 'Technology',    'price': 140.20},
-    {'symbol': 'MSFT',  'name': 'Microsoft Corp.',      'sector': 'Technology',    'price': 415.30},
-    {'symbol': 'AMZN',  'name': 'Amazon.com Inc.',      'sector': 'Consumer',      'price': 182.90},
-    {'symbol': 'TSLA',  'name': 'Tesla Inc.',           'sector': 'Automotive',    'price': 245.70},
-    {'symbol': 'META',  'name': 'Meta Platforms',       'sector': 'Technology',    'price': 510.40},
-    {'symbol': 'NVDA',  'name': 'NVIDIA Corp.',         'sector': 'Technology',    'price': 875.20},
-    {'symbol': 'JPM',   'name': 'JPMorgan Chase',       'sector': 'Finance',       'price': 198.30},
-    {'symbol': 'V',     'name': 'Visa Inc.',            'sector': 'Finance',       'price': 278.60},
-    {'symbol': 'JNJ',   'name': 'Johnson & Johnson',   'sector': 'Healthcare',    'price': 152.40},
-    {'symbol': 'WMT',   'name': 'Walmart Inc.',         'sector': 'Retail',        'price': 64.80},
-    {'symbol': 'PG',    'name': 'Procter & Gamble',    'sector': 'Consumer',      'price': 161.20},
-    {'symbol': 'MA',    'name': 'Mastercard Inc.',      'sector': 'Finance',       'price': 465.90},
-    {'symbol': 'UNH',   'name': 'UnitedHealth Group',  'sector': 'Healthcare',    'price': 524.10},
-    {'symbol': 'HD',    'name': 'Home Depot Inc.',      'sector': 'Retail',        'price': 382.50},
-    {'symbol': 'BAC',   'name': 'Bank of America',      'sector': 'Finance',       'price': 37.40},
-    {'symbol': 'DIS',   'name': 'Walt Disney Co.',      'sector': 'Entertainment', 'price': 98.60},
-    {'symbol': 'NFLX',  'name': 'Netflix Inc.',         'sector': 'Entertainment', 'price': 628.30},
-    {'symbol': 'PYPL',  'name': 'PayPal Holdings',      'sector': 'Finance',       'price': 62.90},
-    {'symbol': 'INTC',  'name': 'Intel Corp.',          'sector': 'Technology',    'price': 30.15},
-  ];
+  // The mock server runs on localhost:5001. Android emulators must use
+  // 10.0.2.2 to reach the host machine; physical devices need the host LAN IP
+  // which can be supplied via `--dart-define=API_HOST=<ip>`.
+  static const _envHost = String.fromEnvironment('API_HOST');
 
-  void initialize() {
-    _stocks = _stocksData.map((d) {
-      final price = (d['price'] as num).toDouble();
-      final history = _generateInitialHistory(price);
-      return StockModel(
-        symbol: d['symbol'] as String,
-        name: d['name'] as String,
-        sector: d['sector'] as String,
-        currentPrice: price,
-        previousClose: price * (1 + (_random.nextDouble() - 0.5) * 0.02),
-        openPrice: price * (1 + (_random.nextDouble() - 0.5) * 0.01),
-        highPrice: price * (1 + _random.nextDouble() * 0.02),
-        lowPrice: price * (1 - _random.nextDouble() * 0.02),
-        volume: _random.nextDouble() * 5000000 + 1000000,
-        priceHistory: history,
-      );
-    }).toList();
+  String get _baseUrl {
+    if (_envHost.isNotEmpty) return 'http://$_envHost:$_serverPort';
+    if (!kIsWeb && Platform.isAndroid) {
+      return 'http://10.0.2.2:$_serverPort';
+    }
+    return 'http://localhost:$_serverPort';
   }
 
-  List<double> _generateInitialHistory(double basePrice) {
-    final history = <double>[];
-    double price = basePrice * (1 - 0.05);
-    for (int i = 0; i < 50; i++) {
-      price = price * (1 + (_random.nextDouble() - 0.48) * 0.003);
-      history.add(price);
+  Future<void> initialize() async {
+    final symbols = await _fetchSymbols();
+    final selected = symbols.take(_trackedSymbolsCount).toList();
+
+    final quotes = await Future.wait(
+      selected.map(_fetchRate),
+      eagerError: false,
+    );
+
+    _stocks = [
+      for (var i = 0; i < selected.length; i++)
+        if (quotes[i] != null) _buildInitialStock(selected[i], quotes[i]!),
+    ];
+  }
+
+  StockModel _buildInitialStock(String symbol, _Quote q) {
+    return StockModel(
+      symbol: symbol,
+      name: symbol,
+      sector: q.currency,
+      currentPrice: q.rate,
+      previousClose: q.rate,
+      openPrice: q.rate,
+      highPrice: q.rate,
+      lowPrice: q.rate,
+      volume: 0,
+      priceHistory: [q.rate],
+    );
+  }
+
+  Future<List<String>> _fetchSymbols() async {
+    final uri = Uri.parse('$_baseUrl/stocks_list');
+    final res = await _httpClient.get(uri);
+    if (res.statusCode != 200) {
+      throw Exception('Failed to fetch stocks list (${res.statusCode})');
     }
-    return history;
+    final list = json.decode(res.body) as List;
+    return list.cast<String>();
+  }
+
+  Future<_Quote?> _fetchRate(String symbol) async {
+    try {
+      final uri = Uri.parse('$_baseUrl/exchange_rate/$symbol');
+      final res = await _httpClient.get(uri);
+      if (res.statusCode != 200) return null;
+      final body = json.decode(res.body) as Map<String, dynamic>;
+      return _Quote(
+        rate: (body['rate'] as num).toDouble(),
+        currency: (body['currency'] as String?) ?? 'USD',
+      );
+    } catch (_) {
+      return null;
+    }
   }
 
   void startRealTimeUpdates() {
-    // Update 5 times per second (every 200ms)
     _timer?.cancel();
-    _timer = Timer.periodic(const Duration(milliseconds: 200), (_) {
-      _updatePrices();
-    });
+    _timer = Timer.periodic(_pollInterval, (_) => _pollOnce());
   }
 
-  void _updatePrices() {
-    for (int i = 0; i < _stocks.length; i++) {
-      final stock = _stocks[i];
-      // Simulate realistic price movement with slight trend
-      final volatility = 0.001 + _random.nextDouble() * 0.002;
-      final direction = _random.nextDouble() - 0.495; // slight upward bias
-      final change = stock.currentPrice * volatility * direction;
-      final newPrice = max(0.01, stock.currentPrice + change);
-
-      final newHistory = List<double>.from(stock.priceHistory);
-      newHistory.add(newPrice);
-      if (newHistory.length > 100) newHistory.removeAt(0);
-
-      _stocks[i] = stock.copyWith(
-        currentPrice: newPrice,
-        highPrice: max(stock.highPrice, newPrice),
-        lowPrice: min(stock.lowPrice, newPrice),
-        volume: stock.volume + _random.nextDouble() * 1000,
-        priceHistory: newHistory,
+  Future<void> _pollOnce() async {
+    if (_isPolling || _stocks.isEmpty) return;
+    _isPolling = true;
+    try {
+      final quotes = await Future.wait(
+        _stocks.map((s) => _fetchRate(s.symbol)),
+        eagerError: false,
       );
-    }
-    if (!_controller.isClosed) {
-      _controller.add(List.from(_stocks));
+      var changed = false;
+      for (var i = 0; i < _stocks.length; i++) {
+        final q = quotes[i];
+        if (q == null) continue;
+        final s = _stocks[i];
+        final history = List<double>.from(s.priceHistory)..add(q.rate);
+        if (history.length > _historyLimit) history.removeAt(0);
+        _stocks[i] = s.copyWith(
+          currentPrice: q.rate,
+          highPrice: q.rate > s.highPrice ? q.rate : s.highPrice,
+          lowPrice: q.rate < s.lowPrice ? q.rate : s.lowPrice,
+          priceHistory: history,
+        );
+        changed = true;
+      }
+      if (changed && !_controller.isClosed) {
+        _controller.add(List.from(_stocks));
+      }
+    } finally {
+      _isPolling = false;
     }
   }
 
-  List<CandleData> getHistoricalData(String symbol, {int days = 365}) {
-    final stock = _stocks.firstWhere((s) => s.symbol == symbol,
-        orElse: () => _stocks.first);
-    final candles = <CandleData>[];
-    double price = stock.currentPrice * 0.85;
-    final now = DateTime.now();
+  Future<List<CandleData>> getHistoricalData(
+    String symbol, {
+    int days = 365,
+  }) async {
+    final end = DateTime.now();
+    final start = end.subtract(Duration(days: days));
+    final uri = Uri.parse(
+      '$_baseUrl/hist/$symbol'
+      '?start_date=${_fmtDate(start)}&end_date=${_fmtDate(end)}',
+    );
+    final res = await _httpClient.get(uri);
+    if (res.statusCode != 200) {
+      throw Exception(
+          'Failed to fetch history for $symbol (${res.statusCode})');
+    }
+    final body = json.decode(res.body) as Map<String, dynamic>;
+    final values = (body['values'] as List).cast<Map<String, dynamic>>();
 
-    for (int i = days; i >= 0; i--) {
-      final change = price * ((_random.nextDouble() - 0.48) * 0.025);
-      final open = price;
-      price = max(0.01, price + change);
-      final high = max(open, price) * (1 + _random.nextDouble() * 0.01);
-      final low = min(open, price) * (1 - _random.nextDouble() * 0.01);
+    final candles = <CandleData>[];
+    double prevClose =
+        values.isNotEmpty ? (values.first['close'] as num).toDouble() : 0;
+    for (final v in values) {
+      final close = (v['close'] as num).toDouble();
       candles.add(CandleData(
-        date: now.subtract(Duration(days: i)),
-        open: open,
-        high: high,
-        low: low,
-        close: price,
-        volume: _random.nextDouble() * 5000000 + 500000,
+        date: HttpDate.parse(v['date'] as String),
+        open: prevClose,
+        high: close > prevClose ? close : prevClose,
+        low: close < prevClose ? close : prevClose,
+        close: close,
+        volume: 0,
       ));
+      prevClose = close;
     }
     return candles;
   }
+
+  static String _fmtDate(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-'
+      '${d.month.toString().padLeft(2, '0')}-'
+      '${d.day.toString().padLeft(2, '0')}';
 
   void stopRealTimeUpdates() {
     _timer?.cancel();
@@ -133,6 +176,13 @@ class StockService {
 
   void dispose() {
     stopRealTimeUpdates();
+    _httpClient.close();
     _controller.close();
   }
+}
+
+class _Quote {
+  final double rate;
+  final String currency;
+  _Quote({required this.rate, required this.currency});
 }

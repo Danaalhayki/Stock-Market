@@ -67,12 +67,16 @@ class PortfolioBloc extends Bloc<PortfolioEvent, PortfolioState> {
         price: event.price,
       ));
 
+      final newBalance = event.currentBalance - totalCost;
+      await _db.updateBalance(event.userId, newBalance);
+
       final items = await _db.getPortfolio(event.userId);
       final transactions = await _db.getTransactions(event.userId);
       emit(PortfolioTransactionSuccess(
         message: 'Bought ${event.quantity} shares of ${event.symbol}',
         items: items,
         transactions: transactions,
+        newBalance: newBalance,
       ));
     } catch (e) {
       emit(PortfolioError('Buy failed: $e'));
@@ -108,12 +112,16 @@ class PortfolioBloc extends Bloc<PortfolioEvent, PortfolioState> {
         price: event.price,
       ));
 
+      final newBalance = event.currentBalance + event.price * event.quantity;
+      await _db.updateBalance(event.userId, newBalance);
+
       final items = await _db.getPortfolio(event.userId);
       final transactions = await _db.getTransactions(event.userId);
       emit(PortfolioTransactionSuccess(
         message: 'Sold ${event.quantity} shares of ${event.symbol}',
         items: items,
         transactions: transactions,
+        newBalance: newBalance,
       ));
     } catch (e) {
       emit(PortfolioError('Sell failed: $e'));

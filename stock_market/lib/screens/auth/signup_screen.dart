@@ -66,6 +66,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                   backgroundColor: AppTheme.primary,
                 ),
               );
+            Navigator.of(context).popUntil((r) => r.isFirst);
           }
         },
         child: SafeArea(

@@ -3,8 +3,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../blocs/auth/auth_bloc.dart';
 import '../../blocs/auth/auth_event.dart';
 import '../../blocs/auth/auth_state.dart';
+import '../../routes.dart';
 import '../../theme/app_theme.dart';
-import 'signup_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -157,9 +157,8 @@ class _LoginScreenState extends State<LoginScreen> {
                     const Text("Don't have an account?",
                         style: TextStyle(color: AppTheme.textSecondary)),
                     TextButton(
-                      onPressed: () => Navigator.push(context,
-                          MaterialPageRoute(
-                              builder: (_) => const SignUpScreen())),
+                      onPressed: () => Navigator.pushNamed(
+                          context, AppRoutes.signup),
                       child: const Text('Sign Up',
                           style: TextStyle(fontWeight: FontWeight.bold)),
                     ),

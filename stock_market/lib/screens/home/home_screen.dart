@@ -6,9 +6,9 @@ import '../../blocs/auth/auth_state.dart';
 import '../../blocs/stock/stock_bloc.dart';
 import '../../blocs/stock/stock_event.dart';
 import '../../blocs/stock/stock_state.dart';
+import '../../routes.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/stock_card.dart';
-import '../stock_detail/stock_detail_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -172,15 +172,11 @@ class _HomeScreenState extends State<HomeScreen> {
             itemCount: stocks.length,
             itemBuilder: (context, i) => StockCard(
               stock: stocks[i],
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => StockDetailScreen(
-                        symbol: stocks[i].symbol),
-                  ),
-                );
-              },
+              onTap: () => Navigator.pushNamed(
+                context,
+                AppRoutes.stockDetail,
+                arguments: stocks[i].symbol,
+              ),
             ),
           );
         }

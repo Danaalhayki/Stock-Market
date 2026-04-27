@@ -33,11 +33,17 @@ class _StockDetailScreenState extends State<StockDetailScreen> {
     _loadCandles();
   }
 
-  void _loadCandles() {
-    setState(() {
-      _candles =
-          _stockService.getHistoricalData(widget.symbol, days: _selectedRange);
-    });
+  Future<void> _loadCandles() async {
+    setState(() => _candles = []);
+    try {
+      final candles = await _stockService.getHistoricalData(widget.symbol,
+          days: _selectedRange);
+      if (!mounted) return;
+      setState(() => _candles = candles);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _candles = []);
+    }
   }
 
   @override
@@ -45,27 +51,7 @@ class _StockDetailScreenState extends State<StockDetailScreen> {
     return BlocListener<PortfolioBloc, PortfolioState>(
       listener: (context, state) {
         if (state is PortfolioTransactionSuccess) {
-          // Update balance
-          final txParts = state.message.split(' ');
-          final isBuy = txParts[0] == 'Bought';
-          final qty = int.tryParse(txParts[1]) ?? 0;
-          final authState = context.read<AuthBloc>().state;
-          if (authState is AuthAuthenticated) {
-            // Find current price to update balance
-            final stockState = context.read<StockBloc>().state;
-            if (stockState is StockLoaded) {
-              final stock = stockState.stocks.firstWhere(
-                  (s) => s.symbol == widget.symbol,
-                  orElse: () => stockState.stocks.first);
-              final delta = stock.currentPrice * qty;
-              final newBalance = isBuy
-                  ? authState.user.balance - delta
-                  : authState.user.balance + delta;
-              context
-                  .read<AuthBloc>()
-                  .add(AuthBalanceUpdated(newBalance));
-            }
-          }
+          context.read<AuthBloc>().add(AuthBalanceUpdated(state.newBalance));
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             content: Text(state.message),
             backgroundColor: AppTheme.positive,
@@ -85,9 +71,31 @@ class _StockDetailScreenState extends State<StockDetailScreen> {
                     child: CircularProgressIndicator(
                         color: AppTheme.primary)));
           }
-          final stock = state.stocks.firstWhere(
-              (s) => s.symbol == widget.symbol,
-              orElse: () => state.stocks.first);
+          StockModel? stock;
+          for (final s in state.stocks) {
+            if (s.symbol == widget.symbol) {
+              stock = s;
+              break;
+            }
+          }
+          if (stock == null) {
+            return Scaffold(
+              appBar: AppBar(
+                title: Text(widget.symbol),
+                leading: IconButton(
+                  icon: const Icon(Icons.arrow_back_ios),
+                  onPressed: () => Navigator.pop(context),
+                ),
+              ),
+              body: const Center(
+                child: Text(
+                  'Live price unavailable for this symbol',
+                  style: TextStyle(
+                      color: AppTheme.textSecondary, fontSize: 14),
+                ),
+              ),
+            );
+          }
           return _buildScaffold(stock);
         },
       ),

@@ -9,9 +9,9 @@ import '../../blocs/portfolio/portfolio_state.dart';
 import '../../blocs/stock/stock_bloc.dart';
 import '../../blocs/stock/stock_state.dart';
 import '../../models/transaction_model.dart';
+import '../../routes.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/portfolio_card.dart';
-import '../stock_detail/stock_detail_screen.dart';
 
 class WalletScreen extends StatefulWidget {
   const WalletScreen({super.key});
@@ -104,12 +104,13 @@ class _WalletScreenState extends State<WalletScreen>
         final user =
             authState is AuthAuthenticated ? authState.user : null;
 
-        return BlocBuilder<StockBloc, StockState>(
+        return BlocBuilder<PortfolioBloc, PortfolioState>(
+          builder: (context, portfolioState) {
+            return BlocBuilder<StockBloc, StockState>(
           builder: (context, stockState) {
             double portfolioValue = 0;
             double totalCost = 0;
 
-            final portfolioState = context.read<PortfolioBloc>().state;
             List items = [];
             if (portfolioState is PortfolioLoaded) {
               items = portfolioState.items;
@@ -117,13 +118,11 @@ class _WalletScreenState extends State<WalletScreen>
               items = portfolioState.items;
             }
 
-            if (stockState is StockLoaded && items.isNotEmpty) {
+            if (items.isNotEmpty) {
               for (final item in items) {
-                final stock = stockState.stocks.firstWhere(
-                  (s) => s.symbol == item.symbol,
-                  orElse: () => stockState.stocks.first,
-                );
-                portfolioValue += item.quantity * stock.currentPrice;
+                final price = _priceFor(stockState, item.symbol) ??
+                    item.averageBuyPrice;
+                portfolioValue += item.quantity * price;
                 totalCost += item.totalInvested;
               }
             }
@@ -214,8 +213,18 @@ class _WalletScreenState extends State<WalletScreen>
             );
           },
         );
+          },
+        );
       },
     );
+  }
+
+  double? _priceFor(StockState stockState, String symbol) {
+    if (stockState is! StockLoaded) return null;
+    for (final s in stockState.stocks) {
+      if (s.symbol == symbol) return s.currentPrice;
+    }
+    return null;
   }
 
   Widget _buildHoldings(List items) {
@@ -249,23 +258,15 @@ class _WalletScreenState extends State<WalletScreen>
           itemCount: items.length,
           itemBuilder: (context, i) {
             final item = items[i];
-            double currentPrice = item.averageBuyPrice;
-            if (stockState is StockLoaded) {
-              final stock = stockState.stocks.firstWhere(
-                (s) => s.symbol == item.symbol,
-                orElse: () => stockState.stocks.first,
-              );
-              currentPrice = stock.currentPrice;
-            }
+            final currentPrice =
+                _priceFor(stockState, item.symbol) ?? item.averageBuyPrice;
             return PortfolioCard(
               item: item,
               currentPrice: currentPrice,
-              onTap: () => Navigator.push(
+              onTap: () => Navigator.pushNamed(
                 context,
-                MaterialPageRoute(
-                  builder: (_) =>
-                      StockDetailScreen(symbol: item.symbol),
-                ),
+                AppRoutes.stockDetail,
+                arguments: item.symbol,
               ),
             );
           },
